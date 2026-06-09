@@ -25,9 +25,9 @@ WIN_LEN      = 5
 N_MOVES      = BOARD_SIZE * BOARD_SIZE
 BN_MOMENTUM  = 0.01   # khớp với notebook (imit + self-play) — ảnh hưởng running stats ở eval
 AI_USE_MCTS  = os.getenv("AI_USE_MCTS", "1").lower() not in ("0", "false", "no")
-MCTS_SIMS    = int(os.getenv("MCTS_SIMS", "96"))
+MCTS_SIMS    = int(os.getenv("MCTS_SIMS", "80"))
 MCTS_CPUCT   = float(os.getenv("MCTS_CPUCT", "1.5"))
-MCTS_RADIUS  = int(os.getenv("MCTS_RADIUS", "2"))
+MCTS_RADIUS  = int(os.getenv("MCTS_RADIUS", "3"))
 
 # Thử load theo thứ tự ưu tiên
 CKPT_CANDIDATES = [
@@ -350,28 +350,36 @@ def mcts_move(board, current_player, temperature=0.3, simulations=MCTS_SIMS):
 SESSIONS = {}
 SESSIONS_LOCK = Lock()
 
-def make_game(mode="human_vs_ai"):
+def make_game(mode="human_vs_ai", first_player="human"):
+    human_player = 1 if first_player == "human" else -1
     return {
         "board": empty_board(),
         "over": False,
         "winner": None,
         "moves": [],
         "mode": mode,
+        "first_player": first_player,
+        "human_player": human_player,
+        "ai_player": -human_player,
         "current_player": 1,
         "lock": Lock(),
     }
 
-def reset_game(game, mode="human_vs_ai"):
+def reset_game(game, mode="human_vs_ai", first_player="human"):
+    human_player = 1 if first_player == "human" else -1
     game["board"]          = empty_board()
     game["over"]           = False
     game["winner"]         = None
     game["moves"]          = []
     game["mode"]           = mode
-    game["current_player"] = 1   # player 1 always starts
+    game["first_player"]   = first_player
+    game["human_player"]   = human_player
+    game["ai_player"]      = -human_player
+    game["current_player"] = 1   # black always starts
 
-def create_session(mode="human_vs_ai"):
+def create_session(mode="human_vs_ai", first_player="human"):
     session_id = uuid4().hex
-    SESSIONS[session_id] = make_game(mode)
+    SESSIONS[session_id] = make_game(mode, first_player)
     return session_id, SESSIONS[session_id]
 
 def get_session(session_id):
@@ -380,16 +388,16 @@ def get_session(session_id):
     with SESSIONS_LOCK:
         return SESSIONS.get(session_id)
 
-def get_or_create_session(session_id=None, mode="human_vs_ai"):
+def get_or_create_session(session_id=None, mode="human_vs_ai", first_player="human"):
     with SESSIONS_LOCK:
         if session_id and session_id in SESSIONS:
             return session_id, SESSIONS[session_id], False
-        new_session_id, game = create_session(mode)
+        new_session_id, game = create_session(mode, first_player)
         return new_session_id, game, True
 
 # ── AI move (rule override + MCTS) ────────────────────────────────────────────
 
-def ai_move(board, temperature=0.3, current_player=-1, **_):
+def ai_move(board, temperature=0.0, current_player=-1, simulations=MCTS_SIMS, **_):
     """Pick a move for *current_player* (1 or -1).  Returns ((r,c), win_prob)."""
     vmoves = valid_moves(board)
     if not vmoves:
@@ -404,7 +412,7 @@ def ai_move(board, temperature=0.3, current_player=-1, **_):
         return blocking, 0.5
 
     if AI_USE_MCTS:
-        return mcts_move(board, current_player, temperature=temperature)
+        return mcts_move(board, current_player, temperature=temperature, simulations=simulations)
 
     logits, value = _net_infer(board, current_player)
 
@@ -433,14 +441,42 @@ def index():
 def new_game():
     data = request.get_json(silent=True) or {}
     mode = data.get("mode", "human_vs_ai")
+    first_player = data.get("first_player", "human")
     session_id = data.get("session_id")
+    mcts_sims = int(data.get("mcts_sims", MCTS_SIMS))
     if mode not in ("human_vs_ai", "ai_vs_ai"):
         mode = "human_vs_ai"
-    session_id, game, _ = get_or_create_session(session_id, mode)
+    if first_player not in ("human", "ai"):
+        first_player = "human"
+    if mode == "ai_vs_ai":
+        first_player = "ai"
+    session_id, game, _ = get_or_create_session(session_id, mode, first_player)
     with game["lock"]:
-        reset_game(game, mode)
-        board = game["board"].tolist()
-    return jsonify({"status": "ok", "session_id": session_id, "board": board, "mode": mode})
+        reset_game(game, mode, first_player)
+        board = game["board"]
+        ai_move_payload = None
+        win_prob = 0.5
+
+        if mode == "human_vs_ai" and first_player == "ai":
+            ai_pos, win_prob = ai_move(board, current_player=game["ai_player"], simulations=mcts_sims)
+            if ai_pos is not None:
+                ar, ac = ai_pos
+                board[ar, ac] = game["ai_player"]
+                game["moves"].append({"player": "ai", "row": ar, "col": ac})
+                ai_move_payload = {"row": ar, "col": ac}
+                game["current_player"] = game["human_player"]
+
+    return jsonify({
+        "status": "ok",
+        "session_id": session_id,
+        "board": board.tolist(),
+        "mode": mode,
+        "first_player": first_player,
+        "human_player": game["human_player"],
+        "ai_player": game["ai_player"],
+        "ai_move": ai_move_payload,
+        "win_prob": win_prob,
+    })
 
 
 @app.route("/api/move", methods=["POST"])
@@ -448,7 +484,7 @@ def move():
     data        = request.get_json(silent=True) or {}
     session_id  = data.get("session_id")
     r, c        = int(data["row"]), int(data["col"])
-    temperature = float(data.get("temperature", 0.3))
+    mcts_sims   = int(data.get("mcts_sims", MCTS_SIMS))
     game        = get_session(session_id)
 
     if game is None:
@@ -459,14 +495,18 @@ def move():
             return jsonify({"error": "Game is already over"}), 400
 
         board = game["board"]
+        human_player = game.get("human_player", 1)
+        ai_player = game.get("ai_player", -1)
+        if game.get("current_player", human_player) != human_player:
+            return jsonify({"error": "It is not the human player's turn"}), 400
         if not (0 <= r < BOARD_SIZE and 0 <= c < BOARD_SIZE) or board[r, c] != 0:
             return jsonify({"error": "Invalid move"}), 400
 
-        # Human move (player = 1)
-        board[r, c] = 1
+        board[r, c] = human_player
         game["moves"].append({"player": "human", "row": r, "col": c})
+        game["current_player"] = ai_player
 
-        if check_win(board, r, c, 1):
+        if check_win(board, r, c, human_player):
             game["over"] = True; game["winner"] = "human"
             return jsonify({"session_id": session_id, "board": board.tolist(), "game_over": True,
                             "winner": "human", "ai_move": None, "win_prob": 0.0})
@@ -477,17 +517,18 @@ def move():
                             "winner": "draw", "ai_move": None, "win_prob": 0.5})
 
         # AI move
-        ai_pos, win_prob = ai_move(board, temperature)
+        ai_pos, win_prob = ai_move(board, simulations=mcts_sims, current_player=ai_player)
         if ai_pos is None:
             game["over"] = True; game["winner"] = "draw"
             return jsonify({"session_id": session_id, "board": board.tolist(), "game_over": True,
                             "winner": "draw", "ai_move": None, "win_prob": 0.5})
 
         ar, ac = ai_pos
-        board[ar, ac] = -1
+        board[ar, ac] = ai_player
         game["moves"].append({"player": "ai", "row": ar, "col": ac})
+        game["current_player"] = human_player
 
-        if check_win(board, ar, ac, -1):
+        if check_win(board, ar, ac, ai_player):
             game["over"] = True; game["winner"] = "ai"
             return jsonify({"session_id": session_id, "board": board.tolist(), "game_over": True,
                             "winner": "ai", "ai_move": {"row": ar, "col": ac},
@@ -524,7 +565,7 @@ def ai_step():
     """Advance one move in ai_vs_ai mode.  The server tracks whose turn it is."""
     data        = request.get_json(silent=True) or {}
     session_id  = data.get("session_id")
-    temperature = float(data.get("temperature", 0.3))
+    mcts_sims   = int(data.get("mcts_sims", MCTS_SIMS))
     game        = get_session(session_id)
 
     if game is None:
@@ -540,7 +581,7 @@ def ai_step():
         player = game["current_player"]           # 1 or -1
         label  = "ai_1" if player == 1 else "ai_2"
 
-        pos, win_prob = ai_move(board, temperature, current_player=player)
+        pos, win_prob = ai_move(board, simulations=mcts_sims, current_player=player)
         if pos is None:
             game["over"] = True; game["winner"] = "draw"
             return jsonify({"session_id": session_id, "board": board.tolist(), "game_over": True,
@@ -573,6 +614,99 @@ def ai_step():
                         "player": label, "win_prob": win_prob})
 
 
+# ── MCTS Trace endpoint ───────────────────────────────────────────────────────
+
+@app.route("/api/mcts_trace", methods=["POST"])
+def mcts_trace():
+    """
+    Run an instrumented MCTS search and return the event list as JSON.
+
+    POST body (all optional):
+      session_id  – existing session to use for board state
+      board       – 15×15 flat/nested list (overrides session board)
+      player      – 1 or -1 (default -1 = AI)
+      simulations – override MCTS_SIMS
+      max_depth   – tracer max_depth (default 3)
+      top_k       – tracer top_k_children (default 5)
+      record_every– tracer record_every (default 1)
+      max_events  – tracer max_events (default 2000)
+    """
+    try:
+        from mcts_debug import MctsTraceConfig, MctsTracer, mcts_search_traced
+    except ImportError as exc:
+        return jsonify({"error": f"mcts_debug.py not found: {exc}"}), 500
+
+    data = request.get_json(silent=True) or {}
+
+    # --- resolve board state ---
+    board_np = None
+    session_id = data.get("session_id")
+    game = get_session(session_id) if session_id else None
+    if game:
+        with game["lock"]:
+            board_np = game["board"].copy()
+            player = game["current_player"]
+    if board_np is None:
+        raw = data.get("board")
+        if raw:
+            board_np = np.array(raw, dtype=np.int8).reshape(BOARD_SIZE, BOARD_SIZE)
+        else:
+            board_np = empty_board()
+        player = int(data.get("player", -1))
+
+    sims        = int(data.get("simulations", MCTS_SIMS))
+    temperature = float(data.get("temperature", 0.3))
+
+    cfg = MctsTraceConfig(
+        enabled       = True,
+        max_depth     = int(data.get("max_depth",    3)),
+        top_k_children= int(data.get("top_k",        5)),
+        record_every  = int(data.get("record_every", 1)),
+        max_events    = int(data.get("max_events", 2000)),
+    )
+    tracer = MctsTracer(cfg)
+
+    try:
+        move, win_prob = mcts_search_traced(
+            board              = board_np,
+            current_player     = player,
+            model_infer_fn     = _net_infer,
+            candidate_moves_fn = candidate_moves,
+            check_win_fn       = check_win,
+            board_size         = BOARD_SIZE,
+            c_puct             = MCTS_CPUCT,
+            simulations        = sims,
+            temperature        = temperature,
+            tracer             = tracer,
+        )
+    except Exception as exc:
+        import traceback
+        return jsonify({"error": str(exc), "traceback": traceback.format_exc()}), 500
+
+    result = {
+        "events":      tracer.events,
+        "n_events":    len(tracer.events),
+        "move":        list(move) if move else None,
+        "win_prob":    win_prob,
+        "simulations": sims,
+        "root_player": player,   # who moves at root (1 or -1); needed by board visualiser
+    }
+    return jsonify(result)
+
+
+# ── Debug HTML page ───────────────────────────────────────────────────────────
+
+@app.route("/debug")
+def debug_page():
+    from pathlib import Path
+    p = Path("mcts_debug.html")
+    if p.exists():
+        return send_file(p)
+    return "<h2>mcts_debug.html not found</h2><p>Make sure it is in the same directory as server.py.</p>", 404
+
+
 if __name__ == "__main__":
     print(f"Starting Gomoku AI server on http://localhost:5000  (device={DEVICE})")
+    print(f"  MCTS debug UI  → http://localhost:5000/debug")
+    print(f"  MCTS trace API → POST http://localhost:5000/api/mcts_trace")
     app.run(debug=False, host="0.0.0.0", port=5000)

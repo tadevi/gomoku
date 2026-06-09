@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>MCTS Visual Debugger</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:      #0e0e12;
+    --panel:   #16161c;
+    --panel2:  #1c1c24;
+    --border:  #2a2a3a;
+    --accent:  #c9a84c;
+    --accent2: #7c5cbf;
+    --select:  #4c9bc9;
+    --expand:  #4caf7c;
+    --eval:    #e07c3c;
+    --backup:  #c94c7c;
+    --text:    #c8c8d4;
+    --muted:   #55556a;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'IBM Plex Mono', 'Courier New', monospace;
+    display: flex; flex-direction: column;
+  }
+
+  /* ── Toolbar ── */
+  #toolbar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 7px 14px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #toolbar h1 { font-size: 0.8rem; letter-spacing: 0.2em; color: var(--accent); margin-right: 4px; white-space: nowrap; }
+
+  .tbtn {
+    padding: 4px 12px; font-family: inherit; font-size: 0.7rem; letter-spacing: 0.06em;
+    background: transparent; border: 1px solid var(--border); color: var(--text);
+    border-radius: 3px; cursor: pointer; transition: all 0.15s; white-space: nowrap;
+  }
+  .tbtn:hover { border-color: var(--accent); color: var(--accent); }
+  .tbtn.active, .tbtn:focus { border-color: var(--accent); background: rgba(201,168,76,0.1); color: var(--accent); outline: none; }
+  .tbtn.danger { border-color: var(--eval); color: var(--eval); }
+  .tbtn.danger:hover { background: rgba(224,124,60,0.1); }
+
+  #sep { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; }
+
+  #evCounter { font-size: 0.7rem; color: var(--muted); white-space: nowrap; min-width: 90px; }
+  #simLabel  { font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
+
+  .speed-wrap { display: flex; align-items: center; gap: 5px; font-size: 0.68rem; color: var(--muted); margin-left: auto; }
+  .speed-wrap input[type=range] { width: 80px; accent-color: var(--accent); }
+
+  .legend { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .leg { display: flex; align-items: center; gap: 3px; font-size: 0.62rem; }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── Fetch controls ── */
+  #fetchBar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 6px 14px;
+    background: var(--panel2); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; font-size: 0.7rem;
+  }
+  #fetchBar label { color: var(--muted); white-space: nowrap; }
+  #fetchBar input[type=number], #fetchBar input[type=text] {
+    width: 60px; padding: 3px 6px; background: var(--bg);
+    border: 1px solid var(--border); color: var(--text);
+    border-radius: 3px; font-family: inherit; font-size: 0.68rem;
+  }
+  #fetchBar input:focus { outline: none; border-color: var(--accent); }
+  #fetchStatus { font-size: 0.68rem; color: var(--muted); margin-left: 6px; }
+
+  /* ── Main layout ── */
+  #main { display: flex; flex: 1; overflow: hidden; min-height: 0; }
+
+  /* ── Tree area ── */
+  #treeWrap { flex: 1; overflow: auto; position: relative; background: var(--bg); }
+  #treeSvg  { display: block; }
+  #treeEmpty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 0.8rem; pointer-events: none; letter-spacing: 0.1em;
+  }
+
+  /* ── Right panel ── */
+  #rightPanel {
+    width: 290px; flex-shrink: 0;
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  /* board section */
+  #boardSec {
+    padding: 10px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    flex-shrink: 0;
+  }
+  #boardSec h3 { font-size: 0.62rem; letter-spacing: 0.2em; color: var(--muted); }
+  #miniBoard   { border: 1px solid var(--border); }
+
+  /* event log section */
+  #logSec { flex: 1; overflow: auto; padding: 8px 10px; }
+  #logSec h3 { font-size: 0.62rem; letter-spacing: 0.2em; color: var(--muted); margin-bottom: 6px;
+               border-bottom: 1px solid var(--border); padding-bottom: 4px; position: sticky; top: 0; background: var(--bg); }
+  .lentry {
+    padding: 5px 7px; border-radius: 3px; margin-bottom: 4px;
+    font-size: 0.64rem; border-left: 2.5px solid var(--border);
+    background: rgba(255,255,255,0.015);
+  }
+  .lentry.select       { border-color: var(--select); }
+  .lentry.expand       { border-color: var(--expand); }
+  .lentry.eval         { border-color: var(--eval); }
+  .lentry.backup       { border-color: var(--backup); }
+  .lentry.init_root    { border-color: var(--accent); }
+  .lentry.root_summary { border-color: var(--accent2); }
+  .ltype { font-size: 0.58rem; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 2px; }
+  .ltype.select       { color: var(--select); }
+  .ltype.expand       { color: var(--expand); }
+  .ltype.eval         { color: var(--eval); }
+  .ltype.backup       { color: var(--backup); }
+  .ltype.init_root    { color: var(--accent); }
+  .ltype.root_summary { color: var(--accent2); }
+  .lmsg { color: var(--text); word-break: break-all; white-space: pre-wrap; }
+
+  /* SVG styles */
+  .node-rect {
+    rx: 5; ry: 5;
+    fill: var(--panel2); stroke: var(--border); stroke-width: 1.5;
+  }
+  .node-root    { stroke: var(--accent) !important; stroke-width: 2.5 !important; }
+  .hl-select    { stroke: var(--select) !important;  stroke-width: 2.5 !important; fill: rgba(76,155,201,0.13) !important; }
+  .hl-expand    { stroke: var(--expand) !important;  stroke-width: 2.5 !important; fill: rgba(76,175,124,0.15) !important; }
+  .hl-eval      { stroke: var(--eval)   !important;  stroke-width: 2.5 !important; fill: rgba(224,124,60,0.15) !important; }
+  .hl-backup    { stroke: var(--backup) !important;  stroke-width: 2.5 !important; fill: rgba(201,76,124,0.12) !important; }
+  .node-lbl     { font-family: 'IBM Plex Mono', monospace; text-anchor: middle; dominant-baseline: middle; }
+  .node-move    { fill: var(--accent); font-size: 11px; font-weight: 500; }
+  .node-stats   { fill: var(--muted);  font-size: 9.5px; }
+  .edge         { stroke: var(--border); stroke-width: 1.2; fill: none; }
+  .edge-select  { stroke: var(--select) !important; stroke-width: 2.5 !important; }
+  .edge-backup  { stroke: var(--backup) !important; stroke-width: 2 !important; stroke-dasharray: 5 3; }
+
+  /* Loading overlay */
+  #loadOverlay {
+    display: none; position: fixed; inset: 0; background: rgba(14,14,18,0.82);
+    z-index: 100; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+  }
+  #loadOverlay.active { display: flex; }
+  .spinner {
+    width: 36px; height: 36px; border: 3px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loadMsg { font-size: 0.8rem; color: var(--muted); letter-spacing: 0.1em; }
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="loadOverlay">
+  <div class="spinner"></div>
+  <div id="loadMsg">Running MCTS…</div>
+</div>
+
+<!-- ── Toolbar ── -->
+<div id="toolbar">
+  <h1>MCTS DEBUG</h1>
+
+  <button class="tbtn" id="btnReset" onclick="resetReplay()" title="Go to beginning">&#9664;&#9664;</button>
+  <button class="tbtn" id="btnBack"  onclick="stepBack()"   title="Previous event">&#9668;</button>
+  <button class="tbtn" id="btnPlay"  onclick="togglePlay()" title="Play/Pause">&#9654;</button>
+  <button class="tbtn" id="btnStep"  onclick="stepFwd()"    title="Next event">&#9658;</button>
+  <button class="tbtn" id="btnEnd"   onclick="goToEnd()"    title="Last event">&#9654;&#9654;</button>
+
+  <div id="sep"></div>
+
+  <span id="evCounter">– / –</span>
+  <span id="simLabel"></span>
+
+  <div id="sep"></div>
+
+  <div class="legend">
+    <div class="leg"><div class="leg-dot" style="background:var(--select)"></div>Select</div>
+    <div class="leg"><div class="leg-dot" style="background:var(--expand)"></div>Expand</div>
+    <div class="leg"><div class="leg-dot" style="background:var(--eval)"></div>Eval</div>
+    <div class="leg"><div class="leg-dot" style="background:var(--backup)"></div>Backup</div>
+  </div>
+
+  <div class="speed-wrap">
+    Speed:
+    <input type="range" id="speedSlider" min="50" max="2000" step="50" value="500"
+           oninput="document.getElementById('speedVal').textContent=this.value+'ms'"/>
+    <span id="speedVal">500ms</span>
+  </div>
+</div>
+
+<!-- ── Fetch controls ── -->
+<div id="fetchBar">
+  <label>Sims:</label>
+  <input type="number" id="cfgSims" value="100" min="1" max="800"/>
+
+  <label title="Only record/draw nodes up to this depth in the visualizer. The actual MCTS search is unlimited.">Viz depth:</label>
+  <input type="number" id="cfgDepth" value="3" min="1" max="6" title="Visualization max depth (does not limit search)"/>
+
+  <label>Top-K:</label>
+  <input type="number" id="cfgTopK" value="5" min="1" max="15"/>
+
+  <label>Rec every:</label>
+  <input type="number" id="cfgEvery" value="1" min="1" max="50"/>
+
+  <label>Max events:</label>
+  <input type="number" id="cfgMaxEv" value="2000" min="100" max="10000"/>
+
+  <label>Session:</label>
+  <input type="text"   id="cfgSession" placeholder="(current game)" style="width:130px"/>
+
+  <button class="tbtn danger" onclick="fetchTrace()">&#9654; Run Trace</button>
+  <span id="fetchStatus"></span>
+</div>
+
+<!-- ── Main ── -->
+<div id="main">
+
+  <!-- Tree -->
+  <div id="treeWrap">
+    <div id="treeEmpty">Click "Run Trace" to fetch an MCTS search</div>
+    <svg id="treeSvg"></svg>
+  </div>
+
+  <!-- Right panel -->
+  <div id="rightPanel">
+    <div id="boardSec">
+      <h3>BOARD VIEW</h3>
+      <canvas id="miniBoard" width="225" height="225"></canvas>
+    </div>
+    <div id="logSec">
+      <h3>EVENT LOG</h3>
+      <div id="logList"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Constants ──────────────────────────────────────────────────────────────
+const API       = '/api';
+const BOARD_S   = 15;
+const CELL      = 15;        // mini-board cell px
+const NODE_W    = 84;
+const NODE_H    = 50;
+const H_GAP     = 12;
+const V_GAP     = 56;
+
+// ── State ──────────────────────────────────────────────────────────────────
+let EVENTS      = [];
+let ROOT_PLAYER = 1;   // who moves at root (1=black/gold, -1=white/purple); set from server response
+let curIdx   = -1;
+let playing  = false;
+let playTmr  = null;
+
+// Accumulated tree model
+let nodes          = {};  // id → {id, move, stats, evalValue, depth, children:[id], x, y}
+let edges          = [];  // [{from, to}]
+let hlSelect       = [];
+let hlExpand       = null;
+let hlEval         = null;
+let hlBackup       = [];
+let lastSelectPath = []; // persists across expand/eval so we know the parent path
+
+// ── Fetch trace from server ────────────────────────────────────────────────
+async function fetchTrace() {
+  const body = {
+    simulations:  parseInt(document.getElementById('cfgSims').value)  || 100,
+    max_depth:    parseInt(document.getElementById('cfgDepth').value) || 3,
+    top_k:        parseInt(document.getElementById('cfgTopK').value)  || 5,
+    record_every: parseInt(document.getElementById('cfgEvery').value) || 1,
+    max_events:   parseInt(document.getElementById('cfgMaxEv').value) || 2000,
+  };
+  const sid = document.getElementById('cfgSession').value.trim();
+  if (sid) body.session_id = sid;
+
+  setStatus(`Running ${body.simulations} sims…`);
+  showLoader(true);
+  stopPlay();
+
+  try {
+    const res  = await fetch(`${API}/mcts_trace`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (data.error) {
+      setStatus(`Error: ${data.error}`);
+      console.error(data.traceback || data.error);
+    } else {
+      EVENTS      = data.events || [];
+      ROOT_PLAYER = data.root_player ?? 1;
+      setStatus(`${EVENTS.length} events  |  move=(${(data.move||[]).join(',')})  win_prob=${(data.win_prob??0.5).toFixed(3)}`);
+      document.getElementById('treeEmpty').style.display = 'none';
+      resetReplay();
+    }
+  } catch (err) {
+    setStatus(`Fetch failed: ${err.message}`);
+  } finally {
+    showLoader(false);
+  }
+}
+
+function setStatus(msg) {
+  document.getElementById('fetchStatus').textContent = msg;
+}
+function showLoader(on) {
+  document.getElementById('loadOverlay').classList.toggle('active', on);
+}
+
+// ── Replay controls ────────────────────────────────────────────────────────
+function resetReplay() {
+  stopPlay();
+  curIdx         = -1;
+  nodes          = {};
+  edges          = [];
+  hlSelect       = []; hlExpand = null; hlEval = null; hlBackup = [];
+  lastSelectPath = [];
+  clearLog();
+  renderAll();
+  updateCounter();
+}
+
+function stepFwd() {
+  if (curIdx >= EVENTS.length - 1) return;
+  curIdx++;
+  applyEvent(EVENTS[curIdx]);
+  renderAll();
+  updateCounter();
+}
+
+function stepBack() {
+  if (curIdx < 0) return;
+  curIdx--;
+  rebuild(curIdx);
+  renderAll();
+  updateCounter();
+}
+
+function goToEnd() {
+  stopPlay();
+  while (curIdx < EVENTS.length - 1) { curIdx++; applyEvent(EVENTS[curIdx]); }
+  renderAll();
+  updateCounter();
+}
+
+function togglePlay() {
+  if (playing) {
+    stopPlay();
+  } else {
+    if (curIdx >= EVENTS.length - 1) resetReplay();
+    playing = true;
+    document.getElementById('btnPlay').textContent = '⏸';
+    scheduleNext();
+  }
+}
+
+function stopPlay() {
+  playing = false;
+  document.getElementById('btnPlay').textContent = '▶';
+  if (playTmr) { clearTimeout(playTmr); playTmr = null; }
+}
+
+function scheduleNext() {
+  const delay = parseInt(document.getElementById('speedSlider').value) || 500;
+  playTmr = setTimeout(() => {
+    if (!playing) return;
+    if (curIdx >= EVENTS.length - 1) { stopPlay(); return; }
+    stepFwd();
+    scheduleNext();
+  }, delay);
+}
+
+function rebuild(upTo) {
+  nodes = {}; edges = [];
+  hlSelect = []; hlExpand = null; hlEval = null; hlBackup = [];
+  lastSelectPath = [];
+  clearLog();
+  for (let i = 0; i <= upTo; i++) applyEvent(EVENTS[i]);
+}
+
+function updateCounter() {
+  document.getElementById('evCounter').textContent =
+    `${curIdx + 1} / ${EVENTS.length}`;
+  const ev = EVENTS[curIdx];
+  document.getElementById('simLabel').textContent =
+    ev ? `sim ${ev.sim ?? 0}` : '';
+}
+
+// ── Event application ──────────────────────────────────────────────────────
+function ensureRoot() {
+  if (!nodes['root'])
+    nodes['root'] = { id:'root', move:null, stats:{N:0,Q:0,P:0}, depth:0, children:[] };
+}
+
+function nodeIdToMove(nid) {
+  const m = nid.match(/\((\d+),(\d+)\)$/);
+  return m ? [parseInt(m[1]), parseInt(m[2])] : null;
+}
+
+function ensureNode(nid) {
+  if (!nid || nodes[nid]) return;
+  const parts = nid.split('/');
+  const depth = parts.length - 1;
+  nodes[nid]  = { id:nid, move: nodeIdToMove(nid), stats:{N:0,Q:0,P:0}, depth, children:[] };
+  const pid   = depth > 0 ? parts.slice(0,-1).join('/') : null;
+  if (pid && pid !== nid) {
+    ensureNode(pid);
+    if (!nodes[pid].children.includes(nid)) nodes[pid].children.push(nid);
+    if (!edges.find(e => e.from===pid && e.to===nid)) edges.push({from:pid, to:nid});
+  }
+}
+
+function applyEvent(ev) {
+  hlSelect = []; hlExpand = null; hlEval = null; hlBackup = [];
+  ensureRoot();
+
+  switch (ev.type) {
+    case 'init_root':
+      nodes['root'].stats = { N:0, Q: ev.root_value ?? 0, P:1 };
+      appendLog(ev);
+      break;
+
+    case 'select':
+      (ev.path||[]).forEach(ensureNode);
+      hlSelect       = ev.path || [];
+      lastSelectPath = hlSelect;   // remember for subsequent expand/eval events
+      appendLog(ev);
+      break;
+
+    case 'expand': {
+      ensureNode(ev.parent);
+      const nid = ev.node;
+      if (!nodes[nid]) {
+        const depth = ev.depth != null ? ev.depth : (nid.split('/').length - 1);
+        nodes[nid] = { id:nid, move:ev.move||nodeIdToMove(nid),
+                       stats: ev.stats||{N:0,Q:0,P:0}, depth, children:[] };
+        if (!edges.find(e=>e.from===ev.parent&&e.to===nid))
+          edges.push({from:ev.parent, to:nid});
+        if (!nodes[ev.parent].children.includes(nid))
+          nodes[ev.parent].children.push(nid);
+      } else if (ev.stats) {
+        nodes[nid].stats = ev.stats;
+      }
+      hlExpand = nid;
+      // Board path = selection path to the parent + this expand node
+      // lastSelectPath already ends at the parent (the leaf that got expanded)
+      // so just show lastSelectPath + nid as the full position
+      hlSelect = [...lastSelectPath, nid];
+      appendLog(ev);
+      break;
+    }
+
+    case 'eval':
+      ensureNode(ev.node);
+      if (nodes[ev.node]) nodes[ev.node].evalValue = ev.value;
+      hlEval = ev.node;
+      // Same idea: show the path up to the eval node
+      hlSelect = lastSelectPath.includes(ev.node)
+        ? lastSelectPath
+        : [...lastSelectPath, ev.node];
+      appendLog(ev);
+      break;
+
+    case 'backup':
+      hlBackup = ev.path || [];
+      hlBackup.forEach(ensureNode);
+      if (ev.updates) {
+        for (const [nid, s] of Object.entries(ev.updates)) {
+          ensureNode(nid);
+          if (nodes[nid]) nodes[nid].stats = {...nodes[nid].stats, ...s};
+        }
+      }
+      appendLog(ev);
+      break;
+
+    case 'root_summary':
+      appendLog(ev);
+      if (ev.children) {
+        for (const c of ev.children) {
+          const cid = `root/(${c.move[0]},${c.move[1]})`;
+          if (nodes[cid]) nodes[cid].stats = {N:c.N, Q:c.Q, P:c.P};
+        }
+      }
+      break;
+  }
+}
+
+// ── Layout ─────────────────────────────────────────────────────────────────
+// How many children to show per node (rest collapsed to "＋N more")
+const VIZ_TOP_K = 5;
+
+// Build the pruned subtree: returns a virtual tree of {id, children:[id], x, y}
+// Always keeps nodes in hlSelect / hlExpand / hlEval / hlBackup visible.
+function buildVisibleSet() {
+  const important = new Set([...hlSelect, ...hlBackup,
+    ...(hlExpand ? [hlExpand] : []),
+    ...(hlEval   ? [hlEval]   : [])]);
+
+  const visible  = new Set(['root']);
+  const collapse = {};  // parentId → count of hidden children
+
+  function visit(nid) {
+    const n = nodes[nid];
+    if (!n || !n.children.length) return;
+
+    // Sort children: important first, then by visit count desc
+    const sorted = [...n.children].sort((a, b) => {
+      const ai = important.has(a) ? 1 : 0;
+      const bi = important.has(b) ? 1 : 0;
+      if (ai !== bi) return bi - ai;
+      return ((nodes[b]?.stats?.N) || 0) - ((nodes[a]?.stats?.N) || 0);
+    });
+
+    const shown = sorted.slice(0, VIZ_TOP_K);
+    const hidden = sorted.slice(VIZ_TOP_K);
+
+    for (const cid of shown) {
+      visible.add(cid);
+      visit(cid);
+    }
+    if (hidden.length) collapse[nid] = hidden.length;
+  }
+
+  visit('root');
+  return { visible, collapse };
+}
+
+// Recursive Reingold-Tilford: assign x positions bottom-up.
+// Returns the width consumed by the subtree rooted at nid.
+function rtLayout(nid, visSet, collapseMap, depth, xOffset) {
+  const n = nodes[nid];
+  if (!n) return 0;
+  n.y = 24 + depth * (NODE_H + V_GAP);
+
+  const visChildren = (n.children || []).filter(c => visSet.has(c));
+  const hasCollapse  = !!collapseMap[nid];
+  const allSlots     = [...visChildren, ...(hasCollapse ? ['__collapse__' + nid] : [])];
+
+  if (allSlots.length === 0) {
+    n.x = xOffset;
+    return NODE_W + H_GAP;
+  }
+
+  let cursor = xOffset;
+  let totalW = 0;
+  const childXMids = [];
+
+  for (const slot of allSlots) {
+    if (slot.startsWith('__collapse__')) {
+      // phantom collapse node
+      const phantomId = slot;
+      if (!nodes[phantomId]) {
+        nodes[phantomId] = {
+          id: phantomId, move: null, stats: {}, depth: depth + 1,
+          children: [], _collapse: true, _collapseCount: collapseMap[nid],
+          _parent: nid,
+        };
+      }
+      nodes[phantomId].x = cursor;
+      nodes[phantomId].y = 24 + (depth + 1) * (NODE_H + V_GAP);
+      childXMids.push(cursor + NODE_W / 2);
+      cursor += NODE_W + H_GAP;
+      totalW += NODE_W + H_GAP;
+    } else {
+      const w = rtLayout(slot, visSet, collapseMap, depth + 1, cursor);
+      childXMids.push(nodes[slot].x + NODE_W / 2);
+      cursor += w;
+      totalW += w;
+    }
+  }
+
+  // Center parent over its children span
+  const spanLeft  = childXMids[0];
+  const spanRight = childXMids[childXMids.length - 1];
+  n.x = (spanLeft + spanRight) / 2 - NODE_W / 2;
+
+  return Math.max(totalW, NODE_W + H_GAP);
+}
+
+function computeLayout() {
+  if (!nodes['root']) return { w: 400, h: 200 };
+
+  // Remove stale collapse phantoms from previous render
+  for (const k of Object.keys(nodes)) {
+    if (k.startsWith('__collapse__')) delete nodes[k];
+  }
+
+  const { visible, collapse } = buildVisibleSet();
+  const totalW = rtLayout('root', visible, collapse, 0, 24);
+
+  // Shift everything so min-x = 24
+  let minX = Infinity;
+  for (const n of Object.values(nodes)) {
+    if (n.x !== undefined && n.x < minX) minX = n.x;
+  }
+  const shift = 24 - minX;
+  let maxX = 0, maxY = 0;
+  for (const n of Object.values(nodes)) {
+    if (n.x === undefined) continue;
+    n.x += shift;
+    if (n.x + NODE_W > maxX) maxX = n.x + NODE_W;
+    if (n.y + NODE_H > maxY) maxY = n.y + NODE_H;
+  }
+
+  return { w: maxX + 24, h: maxY + 24, visible, collapse };
+}
+
+// ── SVG tree render ─────────────────────────────────────────────────────────
+function renderTree() {
+  const svg = document.getElementById('treeSvg');
+  if (!Object.keys(nodes).length) { svg.innerHTML = ''; return; }
+
+  const { w, h, visible, collapse } = computeLayout();
+  svg.setAttribute('width',  Math.max(w, 400));
+  svg.setAttribute('height', Math.max(h, 200));
+  svg.innerHTML = '';
+
+  const hlSelSet  = new Set(hlSelect);
+  const hlBakSet  = new Set(hlBackup);
+  const hlSelEdges = new Set();
+  const hlBakEdges = new Set();
+  for (let i = 1; i < hlSelect.length; i++) hlSelEdges.add(hlSelect[i-1]+'|'+hlSelect[i]);
+  for (let i = 1; i < hlBackup.length; i++) hlBakEdges.add(hlBackup[i-1]+'|'+hlBackup[i]);
+
+  // ── edges (only between visible nodes + collapse phantoms) ──
+  for (const e of edges) {
+    const f = nodes[e.from], t = nodes[e.to];
+    if (!f || !t || !visible?.has(e.from) || !visible?.has(e.to)) continue;
+    if (f.x === undefined || t.x === undefined) continue;
+
+    const x1 = f.x + NODE_W/2, y1 = f.y + NODE_H;
+    const x2 = t.x + NODE_W/2, y2 = t.y;
+    const key = e.from+'|'+e.to;
+    let cls = 'edge';
+    if      (hlSelEdges.has(key)) cls += ' edge-select';
+    else if (hlBakEdges.has(key)) cls += ' edge-backup';
+    const el = svgEl('path');
+    el.setAttribute('d', `M${x1} ${y1} C${x1} ${y1+18},${x2} ${y2-18},${x2} ${y2}`);
+    el.setAttribute('class', cls);
+    svg.appendChild(el);
+  }
+
+  // edges to collapse phantoms
+  for (const k of Object.keys(nodes)) {
+    if (!k.startsWith('__collapse__')) continue;
+    const phantom = nodes[k];
+    const parent  = nodes[phantom._parent];
+    if (!parent || parent.x === undefined || phantom.x === undefined) continue;
+    const el = svgEl('path');
+    const x1 = parent.x + NODE_W/2, y1 = parent.y + NODE_H;
+    const x2 = phantom.x + NODE_W/2, y2 = phantom.y;
+    el.setAttribute('d', `M${x1} ${y1} C${x1} ${y1+18},${x2} ${y2-18},${x2} ${y2}`);
+    el.setAttribute('class', 'edge');
+    el.setAttribute('stroke-dasharray', '4 3');
+    el.setAttribute('opacity', '0.4');
+    svg.appendChild(el);
+  }
+
+  // ── nodes ──
+  const renderIds = [...(visible || new Set()), ...Object.keys(nodes).filter(k => k.startsWith('__collapse__'))];
+
+  for (const nid of renderIds) {
+    const n = nodes[nid];
+    if (!n || n.x === undefined) continue;
+    const { x, y } = n;
+    const g = svgEl('g');
+    g.setAttribute('transform', `translate(${x},${y})`);
+
+    // Collapse phantom node
+    if (n._collapse) {
+      const rect = svgEl('rect');
+      rect.setAttribute('width', NODE_W); rect.setAttribute('height', NODE_H);
+      rect.setAttribute('class', 'node-rect'); rect.setAttribute('opacity', '0.4');
+      g.appendChild(rect);
+      g.appendChild(svgText(NODE_W/2, NODE_H/2, `＋${n._collapseCount} more`, 'node-lbl node-stats'));
+      svg.appendChild(g);
+      continue;
+    }
+
+    const rect = svgEl('rect');
+    rect.setAttribute('width', NODE_W); rect.setAttribute('height', NODE_H);
+    let cls = 'node-rect';
+    if      (hlExpand === nid)   cls += ' hl-expand';
+    else if (hlEval   === nid)   cls += ' hl-eval';
+    else if (hlSelSet.has(nid))  cls += ' hl-select';
+    else if (hlBakSet.has(nid))  cls += ' hl-backup';
+    else if (nid === 'root')     cls += ' node-root';
+    rect.setAttribute('class', cls);
+    g.appendChild(rect);
+
+    const moveStr = n.move ? `(${n.move[0]},${n.move[1]})` : 'root';
+    const evalStr = n.evalValue != null ? ` v=${n.evalValue.toFixed(2)}` : '';
+    g.appendChild(svgText(NODE_W/2, 14, moveStr + evalStr, 'node-lbl node-move'));
+
+    const s = n.stats || {};
+    g.appendChild(svgText(NODE_W/2, 28, `N=${s.N??0}  Q=${(s.Q??0).toFixed(3)}`, 'node-lbl node-stats'));
+    g.appendChild(svgText(NODE_W/2, 41, `P=${(s.P??0).toFixed(3)}`, 'node-lbl node-stats'));
+
+    svg.appendChild(g);
+  }
+}
+
+function svgEl(tag) { return document.createElementNS('http://www.w3.org/2000/svg', tag); }
+function svgText(x, y, txt, cls) {
+  const t = svgEl('text');
+  t.setAttribute('x', x); t.setAttribute('y', y);
+  t.setAttribute('class', cls);
+  t.textContent = txt;
+  return t;
+}
+
+// ── Mini board ──────────────────────────────────────────────────────────────
+
+// Parse all moves from a path ID list in order, skipping root.
+// Returns [{r, c, player}] where player alternates starting from ROOT_PLAYER.
+function pathToStones(pathIds) {
+  const stones = [];
+  let p = ROOT_PLAYER;
+  for (const nid of pathIds) {
+    const m = nodeIdToMove(nid);
+    if (!m) continue;   // skip "root"
+    stones.push({ r: m[0], c: m[1], player: p });
+    p = -p;
+  }
+  return stones;
+}
+
+function drawStone(ctx, cx, cy, player, rad, isLast, stepNum) {
+  // Stone fill gradient
+  ctx.save();
+  if (player === 1) {
+    // Gold / black stone
+    ctx.shadowColor = isLast ? 'rgba(201,168,76,0.8)' : 'rgba(201,168,76,0.3)';
+    ctx.shadowBlur  = isLast ? 8 : 3;
+    const g = ctx.createRadialGradient(cx - rad*0.25, cy - rad*0.25, rad*0.05, cx, cy, rad);
+    g.addColorStop(0, '#f5e6c0');
+    g.addColorStop(1, '#b8922a');
+    ctx.fillStyle = g;
+  } else {
+    // Purple / white stone
+    ctx.shadowColor = isLast ? 'rgba(124,92,191,0.9)' : 'rgba(124,92,191,0.3)';
+    ctx.shadowBlur  = isLast ? 8 : 3;
+    const g = ctx.createRadialGradient(cx - rad*0.25, cy - rad*0.25, rad*0.05, cx, cy, rad);
+    g.addColorStop(0, '#c0aef5');
+    g.addColorStop(1, '#4a2e96');
+    ctx.fillStyle = g;
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+
+  // Outer ring on the latest stone
+  if (isLast) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth   = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, rad + 2, 0, Math.PI*2); ctx.stroke();
+  }
+
+  // Step number inside the stone
+  ctx.fillStyle     = isLast ? '#fff' : 'rgba(255,255,255,0.82)';
+  ctx.font          = `bold ${isLast ? 8 : 7}px monospace`;
+  ctx.textAlign     = 'center';
+  ctx.textBaseline  = 'middle';
+  ctx.fillText(String(stepNum), cx, cy);
+}
+
+function drawMiniBoard() {
+  const canvas = document.getElementById('miniBoard');
+  const ctx    = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#1a1a24';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Grid
+  ctx.strokeStyle = '#2a2a3a'; ctx.lineWidth = 0.7;
+  for (let i = 0; i < BOARD_S; i++) {
+    const x = i*CELL + CELL/2, y = i*CELL + CELL/2;
+    ctx.beginPath(); ctx.moveTo(x, CELL/2); ctx.lineTo(x, (BOARD_S-0.5)*CELL); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(CELL/2, y); ctx.lineTo((BOARD_S-0.5)*CELL, y); ctx.stroke();
+  }
+
+  // ── Root summary heat (when viewing root_summary event) ──
+  const ev = EVENTS[curIdx];
+  if (ev && ev.type === 'root_summary' && ev.children) {
+    const maxN = Math.max(...ev.children.map(c=>c.N), 1);
+    for (const c of ev.children) {
+      const [r, col] = c.move;
+      const cx = col*CELL+CELL/2, cy = r*CELL+CELL/2;
+      ctx.globalAlpha = 0.2 + 0.65*(c.N/maxN);
+      ctx.fillStyle = '#7c5cbf';
+      ctx.beginPath(); ctx.arc(cx, cy, CELL*0.4, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ── Determine which path to show as stones ──
+  // hlSelect is always populated during select/expand/eval (set in applyEvent).
+  // Fall back to hlBackup for the backup phase.
+  const activePath = hlSelect.length ? hlSelect : hlBackup;
+  const stones = pathToStones(activePath);
+
+  // Draw connecting line through stone positions (underneath stones)
+  if (stones.length >= 2) {
+    ctx.strokeStyle = 'rgba(180,180,200,0.25)';
+    ctx.lineWidth   = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(stones[0].c*CELL+CELL/2, stones[0].r*CELL+CELL/2);
+    for (let i = 1; i < stones.length; i++)
+      ctx.lineTo(stones[i].c*CELL+CELL/2, stones[i].r*CELL+CELL/2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Draw all path moves as real chess pieces
+  for (let i = 0; i < stones.length; i++) {
+    const { r, c, player } = stones[i];
+    const isLast = (i === stones.length - 1);
+    const cx = c*CELL+CELL/2, cy = r*CELL+CELL/2;
+    const rad = isLast ? CELL*0.44 : CELL*0.38;
+    drawStone(ctx, cx, cy, player, rad, isLast, i + 1);
+  }
+
+  // ── E/V badge on the last stone when in expand or eval phase ──
+  const focusId = hlExpand || hlEval;
+  if (focusId && stones.length > 0) {
+    const last = stones[stones.length - 1];
+    const cx = last.c*CELL+CELL/2, cy = last.r*CELL+CELL/2;
+    const badgeColor = hlExpand ? '#4caf7c' : '#e07c3c';
+    ctx.fillStyle   = badgeColor;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth   = 0.8;
+    ctx.beginPath(); ctx.arc(cx + CELL*0.28, cy - CELL*0.28, 4, 0, Math.PI*2);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle    = '#fff';
+    ctx.font         = 'bold 5px monospace';
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hlExpand ? 'E' : 'V', cx + CELL*0.28, cy - CELL*0.28);
+  }
+}
+
+// ── Log ─────────────────────────────────────────────────────────────────────
+const MAX_LOG = 100;
+
+function appendLog(ev) {
+  const list = document.getElementById('logList');
+  const el   = document.createElement('div');
+  el.className = `lentry ${ev.type}`;
+
+  let msg = ev.log || '';
+  if (ev.type === 'expand') {
+    const s = ev.stats||{};
+    msg = `${ev.node}\nN=${s.N} Q=${(s.Q||0).toFixed(3)} P=${(s.P||0).toFixed(3)}`;
+  } else if (ev.type === 'backup' && ev.updates) {
+    const lines = Object.entries(ev.updates).slice(0,4)
+      .map(([id,s])=>`${id.split('/').pop()}: N=${s.N} Q=${(s.Q||0).toFixed(3)}`);
+    msg = (ev.log||'backup') + '\n' + lines.join('\n');
+  } else if (ev.type === 'root_summary' && ev.children) {
+    msg = 'Root top moves:\n' + ev.children.slice(0,5)
+      .map(c=>`(${c.move[0]},${c.move[1]}) N=${c.N} Q=${c.Q.toFixed(3)}`).join('\n');
+  } else if (ev.type === 'init_root') {
+    msg = `root_value=${(ev.root_value??0).toFixed(3)}  children=${ev.n_children}`;
+  }
+
+  el.innerHTML = `<div class="ltype ${ev.type}">${ev.type.replace('_',' ')} &nbsp;sim=${ev.sim??0}</div>`
+               + `<div class="lmsg">${esc(msg)}</div>`;
+  list.prepend(el);
+  while (list.children.length > MAX_LOG) list.removeChild(list.lastChild);
+}
+
+function clearLog() { document.getElementById('logList').innerHTML = ''; }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Combined render ─────────────────────────────────────────────────────────
+function renderAll() {
+  renderTree();
+  drawMiniBoard();
+}
+
+// ── Keyboard shortcuts ──────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); stepFwd(); }
+  else if (e.key === 'ArrowLeft')               { e.preventDefault(); stepBack(); }
+  else if (e.key === 'p' || e.key === 'P')      togglePlay();
+  else if (e.key === 'r' || e.key === 'R')      resetReplay();
+  else if (e.key === 'End')                     goToEnd();
+});
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+resetReplay();
+</script>
+</body>
+</html>

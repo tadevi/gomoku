@@ -7,25 +7,30 @@
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
 <style>
   :root {
-    --bg:        #0a0a0b;
-    --panel:     #111114;
-    --border:    #2a2a35;
-    --accent:    #c9a84c;
-    --accent2:   #7c5cbf;
-    --human:     #e8d5a3;
-    --ai:        #7c5cbf;
-    --grid:      #2a2a35;
-    --text:      #c8c8d4;
-    --muted:     #55556a;
-    --win:       #4caf7c;
-    --lose:      #cf4c4c;
-    --glow-h:    0 0 12px rgba(201,168,76,0.6);
-    --glow-a:    0 0 12px rgba(124,92,191,0.6);
+    --bg:        #0d111a;
+    --panel:     #151b28;
+    --panel2:    #101521;
+    --board:     #d9a95f;
+    --border:    #2e3a4f;
+    --accent:    #f2c14e;
+    --accent2:   #42a5f5;
+    --human:     #111111;
+    --ai:        #f8f8f8;
+    --grid:      #4b2d12;
+    --text:      #e9edf5;
+    --muted:     #8f9bb0;
+    --win:       #40c978;
+    --lose:      #ff6464;
+    --glow-h:    0 0 18px rgba(242,193,78,0.32);
+    --glow-a:    0 0 18px rgba(66,165,245,0.32);
   }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   body {
-    background: var(--bg);
+    background:
+      radial-gradient(circle at 20% 10%, rgba(66,165,245,0.18), transparent 28%),
+      radial-gradient(circle at 80% 0%, rgba(242,193,78,0.14), transparent 30%),
+      linear-gradient(135deg, #0d111a 0%, #151827 55%, #0a0d14 100%);
     color: var(--text);
     font-family: 'IBM Plex Mono', monospace;
     min-height: 100vh;
@@ -55,9 +60,9 @@
     font-size: clamp(2rem, 5vw, 3.5rem);
     font-weight: 900;
     letter-spacing: 0.2em;
-    background: linear-gradient(135deg, var(--accent) 0%, #f0e6c8 50%, var(--accent) 100%);
+    background: linear-gradient(135deg, var(--accent) 0%, #fff2b0 45%, var(--accent2) 100%);
     -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    text-shadow: none;
+    text-shadow: 0 0 24px rgba(242,193,78,0.16);
   }
   .subtitle {
     font-size: 0.72rem;
@@ -87,7 +92,7 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 24px;
-    box-shadow: 0 0 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.03);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.35), 0 0 0 1px rgba(242,193,78,0.14), inset 0 1px 0 rgba(255,255,255,0.08);
   }
 
   canvas#board {
@@ -133,8 +138,8 @@
     transition: all 0.3s;
     border: 1px solid var(--border);
   }
-  .status-banner.your-turn   { border-color: var(--accent); color: var(--accent); }
-  .status-banner.ai-turn     { border-color: var(--accent2); color: var(--accent2); }
+  .status-banner.your-turn   { border-color: var(--accent); color: var(--accent); background: rgba(242,193,78,0.08); }
+  .status-banner.ai-turn     { border-color: var(--accent2); color: var(--accent2); background: rgba(66,165,245,0.08); }
   .status-banner.win         { border-color: var(--win); color: var(--win); background: rgba(76,175,124,0.08); }
   .status-banner.lose        { border-color: var(--lose); color: var(--lose); background: rgba(207,76,76,0.08); }
   .status-banner.draw        { border-color: var(--muted); color: var(--muted); }
@@ -155,7 +160,7 @@
   .prob-fill {
     height: 100%;
     width: 50%;
-    background: linear-gradient(90deg, var(--human), var(--accent2));
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
     transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
     border-radius: 3px;
   }
@@ -199,7 +204,7 @@
     transition: all 0.2s;
     margin-top: 0.5rem;
   }
-  .btn:hover { background: rgba(201,168,76,0.1); box-shadow: var(--glow-h); }
+  .btn:hover { background: rgba(242,193,78,0.12); box-shadow: var(--glow-h); }
   .btn:active { transform: scale(0.98); }
 
   /* ── Move history ── */
@@ -267,7 +272,8 @@
   .mode-btn.active {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(201,168,76,0.1);
+    background: rgba(242,193,78,0.12);
+    box-shadow: inset 0 0 18px rgba(242,193,78,0.08);
   }
 </style>
 </head>
@@ -310,13 +316,18 @@
         <button class="mode-btn"        id="modeAvA" onclick="setMode('ai_vs_ai')">AI vs AI</button>
       </div>
 
+      <div id="firstMoveRow" style="display:flex;gap:6px;margin-bottom:0.8rem">
+        <button class="mode-btn active" id="firstHuman" onclick="setFirstPlayer('human')">Human First</button>
+        <button class="mode-btn"        id="firstAI" onclick="setFirstPlayer('ai')">AI First</button>
+      </div>
+
       <div class="slider-row">
-        <span class="slider-label">AI Temperature</span>
-        <input type="range" id="tempSlider" min="0" max="1" step="0.05" value="0.3"/>
-        <span class="slider-val" id="tempVal">0.30</span>
+        <span class="slider-label">MCTS Sims</span>
+        <input type="range" id="tempSlider" min="20" max="800" step="10" value="80"/>
+        <span class="slider-val" id="tempVal">80</span>
       </div>
       <div style="font-size:0.62rem;color:var(--muted);margin-top:4px">
-        0 = strongest · 1 = creative/random
+        Default 80 · higher = stronger/slower
       </div>
 
       <!-- Speed slider (AI vs AI only) -->
@@ -370,6 +381,9 @@ let sessionId = loadSessionId();
 
 // ── AI vs AI state ────────────────────────────────────────────────────────
 let currentMode  = "human_vs_ai";
+let firstPlayer  = "human";
+let humanPlayer  = 1;
+let aiPlayer     = -1;
 let avaTimer     = null;       // setInterval / setTimeout handle
 let avaPaused    = false;
 let avaRunning   = false;      // guard against overlapping requests
@@ -403,17 +417,21 @@ function drawBoard() {
   ctx.clearRect(0,0,canvas.width,canvas.height);
 
   // Background
-  ctx.fillStyle = "#111114";
+  const bg = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+  bg.addColorStop(0, "#f0c77a");
+  bg.addColorStop(0.5, "#d9a95f");
+  bg.addColorStop(1, "#b87934");
+  ctx.fillStyle = bg;
   ctx.fillRect(0,0,canvas.width,canvas.height);
 
-  // Subtle grid texture
-  ctx.fillStyle = "rgba(255,255,255,0.015)";
+  // Subtle board texture
+  ctx.fillStyle = "rgba(80,42,10,0.035)";
   for(let i=0;i<BOARD_S;i++) for(let j=0;j<BOARD_S;j++) {
     if((i+j)%2===0) ctx.fillRect(PAD+j*CELL, PAD+i*CELL, CELL, CELL);
   }
 
   // Grid lines
-  ctx.strokeStyle = "#2a2a35";
+  ctx.strokeStyle = "#222222";
   ctx.lineWidth = 1;
   for(let i=0;i<BOARD_S;i++) {
     const x = PAD + i*CELL + CELL/2;
@@ -424,7 +442,7 @@ function drawBoard() {
 
   // Star points
   const stars = [[3,3],[3,11],[11,3],[11,11],[7,7],[7,3],[7,11],[3,7],[11,7]];
-  ctx.fillStyle = "#3a3a50";
+  ctx.fillStyle = "#111111";
   for(const [sr,sc] of stars) {
     ctx.beginPath();
     ctx.arc(PAD+sc*CELL+CELL/2, PAD+sr*CELL+CELL/2, 3, 0, Math.PI*2);
@@ -433,7 +451,7 @@ function drawBoard() {
 
   // Row/col labels
   ctx.font = "10px 'IBM Plex Mono'";
-  ctx.fillStyle = "#3a3a55";
+  ctx.fillStyle = "#77736a";
   ctx.textAlign = "center";
   for(let i=0;i<BOARD_S;i++) {
     ctx.fillText(String.fromCharCode(65+i), PAD+i*CELL+CELL/2, PAD+CELL*BOARD_S+14);
@@ -446,32 +464,33 @@ function drawBoard() {
     const cx = PAD+c*CELL+CELL/2;
     const cy = PAD+r*CELL+CELL/2;
     const rad = CELL*0.42;
-    const isHuman = board[r][c] === 1;
+    const isBlack = board[r][c] === 1;
     const isLastAI = lastAI && lastAI[0]===r && lastAI[1]===c;
 
     // Shadow
     ctx.save();
-    ctx.shadowColor = isHuman ? "rgba(201,168,76,0.35)" : "rgba(124,92,191,0.45)";
-    ctx.shadowBlur  = isLastAI ? 20 : 10;
+    ctx.shadowColor = "rgba(0,0,0,0.28)";
+    ctx.shadowBlur  = isLastAI ? 12 : 7;
+    ctx.shadowOffsetY = 2;
 
     // Stone gradient
     const grad = ctx.createRadialGradient(cx-rad*0.25, cy-rad*0.25, rad*0.1, cx, cy, rad);
-    if(isHuman) {
-      grad.addColorStop(0, "#f5e6c0"); grad.addColorStop(1, "#b8922a");
+    if(isBlack) {
+      grad.addColorStop(0, "#555555"); grad.addColorStop(0.45, "#161616"); grad.addColorStop(1, "#000000");
     } else {
-      grad.addColorStop(0, "#9b7fd4"); grad.addColorStop(1, "#3d2878");
+      grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.55, "#f5f5f5"); grad.addColorStop(1, "#cfcfcf");
     }
     ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI*2);
     ctx.fillStyle = grad; ctx.fill();
 
     // Rim
-    ctx.strokeStyle = isHuman ? "#c9a84c40" : "#7c5cbf40";
-    ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = isBlack ? "#000000" : "#8a8a8a";
+    ctx.lineWidth = 1.2; ctx.stroke();
     ctx.restore();
 
     // Last move marker
     if(isLastAI) {
-      ctx.strokeStyle = "rgba(255,255,255,0.6)";
+      ctx.strokeStyle = isBlack ? "rgba(255,255,255,0.85)" : "rgba(0,0,0,0.75)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(cx-4, cy); ctx.lineTo(cx+4, cy);
@@ -510,8 +529,9 @@ canvas.addEventListener("mousemove", (e) => {
   if(r>=0&&r<BOARD_S&&c>=0&&c<BOARD_S&&board[r][c]===0) {
     const cx = PAD+c*CELL+CELL/2, cy = PAD+r*CELL+CELL/2;
     ctx.globalAlpha = 0.35;
-    ctx.fillStyle = "#c9a84c";
-    ctx.beginPath(); ctx.arc(cx, cy, CELL*0.42, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = humanPlayer === 1 ? "#111111" : "#ffffff";
+    ctx.strokeStyle = humanPlayer === 1 ? "#000000" : "#8a8a8a";
+    ctx.beginPath(); ctx.arc(cx, cy, CELL*0.42, 0, Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.globalAlpha = 1;
   }
 });
@@ -522,56 +542,74 @@ async function setMode(mode) {
   currentMode = mode;
   document.getElementById("modeHvA").classList.toggle("active", mode === "human_vs_ai");
   document.getElementById("modeAvA").classList.toggle("active", mode === "ai_vs_ai");
+  document.getElementById("firstMoveRow").style.display = mode === "human_vs_ai" ? "flex" : "none";
   document.getElementById("speedRow").style.display   = mode === "ai_vs_ai" ? "flex" : "none";
   document.getElementById("pauseBtn").style.display    = mode === "ai_vs_ai" ? "block" : "none";
 
   // Update prob-bar labels
   if(mode === "ai_vs_ai") {
-    document.getElementById("probLabelLeft").textContent  = "AI-1";
-    document.getElementById("probLabelRight").textContent = "AI-2";
+    document.getElementById("probLabelLeft").textContent  = "AI-1 (Black)";
+    document.getElementById("probLabelRight").textContent = "AI-2 (White)";
   } else {
-    document.getElementById("probLabelLeft").textContent  = "You";
-    document.getElementById("probLabelRight").textContent = "AI";
+    document.getElementById("probLabelLeft").textContent  = `You (${humanPlayer === 1 ? "Black" : "White"})`;
+    document.getElementById("probLabelRight").textContent = `AI (${aiPlayer === 1 ? "Black" : "White"})`;
   }
 
   stopAvaLoop();
   await newGame();
 }
 
+async function setFirstPlayer(player) {
+  firstPlayer = player;
+  document.getElementById("firstHuman").classList.toggle("active", player === "human");
+  document.getElementById("firstAI").classList.toggle("active", player === "ai");
+  if(currentMode === "human_vs_ai") await newGame();
+}
+
 // ── API calls ─────────────────────────────────────────────────────────────
 async function newGame() {
   stopAvaLoop();
+  humanPlayer = currentMode === "ai_vs_ai" ? 1 : firstPlayer === "human" ? 1 : -1;
+  aiPlayer = -humanPlayer;
   let nextBoard = Array.from({length:BOARD_S}, ()=>Array(BOARD_S).fill(0));
+  let openingAI = null;
+  let initialProb = 0.5;
   try {
+    const sims = parseInt(document.getElementById("tempSlider").value);
     const res = await fetch(`${API}/new_game`, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({mode: currentMode, session_id: sessionId})
+      body: JSON.stringify({mode: currentMode, first_player: firstPlayer, session_id: sessionId, mcts_sims:sims})
     });
     const data = await res.json();
     if(data.session_id) saveSessionId(data.session_id);
     if(data.board) nextBoard = data.board;
+    if(data.human_player) humanPlayer = data.human_player;
+    if(data.ai_player) aiPlayer = data.ai_player;
+    if(data.ai_move) openingAI = [data.ai_move.row, data.ai_move.col];
+    if(typeof data.win_prob === "number") initialProb = 1 - data.win_prob;
   } catch(e) { /* ignore if server offline */ }
   board    = nextBoard;
   myTurn   = true;
   gameOver = false;
-  lastAI   = null;
+  lastAI   = openingAI;
   moveCount= 0;
   avaPaused = false;
   document.getElementById("pauseBtn").textContent = "Pause";
   document.getElementById("historyList").innerHTML = "";
   document.getElementById("thinking").classList.remove("active");
   canvas.classList.remove("disabled");
-  setProb(0.5);
+  setProb(initialProb);
+  if(openingAI) addHistory("AI", openingAI[0], openingAI[1]);
 
   if(currentMode === "human_vs_ai") {
     setStatus("your-turn", "Your Turn");
-    document.getElementById("probLabelLeft").textContent  = "You";
-    document.getElementById("probLabelRight").textContent = "AI";
+    document.getElementById("probLabelLeft").textContent  = `You (${humanPlayer === 1 ? "Black" : "White"})`;
+    document.getElementById("probLabelRight").textContent = `AI (${aiPlayer === 1 ? "Black" : "White"})`;
   } else {
     setStatus("ai-turn", "AI vs AI — Starting…");
-    document.getElementById("probLabelLeft").textContent  = "AI-1";
-    document.getElementById("probLabelRight").textContent = "AI-2";
+    document.getElementById("probLabelLeft").textContent  = "AI-1 (Black)";
+    document.getElementById("probLabelRight").textContent = "AI-2 (White)";
     canvas.classList.add("disabled");
     startAvaLoop();
   }
@@ -586,16 +624,16 @@ async function sendMove(r, c) {
   setStatus("ai-turn", "AI Thinking…");
   document.getElementById("thinking").classList.add("active");
 
-  board[r][c] = 1;
+  board[r][c] = humanPlayer;
   drawBoard();
   addHistory("You", r, c);
 
-  const temp = parseFloat(document.getElementById("tempSlider").value);
+  const sims = parseInt(document.getElementById("tempSlider").value);
   try {
     const res  = await fetch(`${API}/move`, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({session_id: sessionId, row:r, col:c, temperature:temp})
+      body: JSON.stringify({session_id: sessionId, row:r, col:c, mcts_sims:sims})
     });
     const data = await res.json();
     if(data.session_id) saveSessionId(data.session_id);
@@ -670,12 +708,12 @@ async function doAvaStep() {
   avaRunning = true;
   document.getElementById("thinking").classList.add("active");
 
-  const temp = parseFloat(document.getElementById("tempSlider").value);
+  const sims = parseInt(document.getElementById("tempSlider").value);
   try {
     const res = await fetch(`${API}/ai_step`, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({session_id: sessionId, temperature: temp})
+      body: JSON.stringify({session_id: sessionId, mcts_sims: sims})
     });
     const data = await res.json();
     if(data.session_id) saveSessionId(data.session_id);
@@ -700,14 +738,15 @@ async function doAvaStep() {
       addHistory(label, data.ai_move.row, data.ai_move.col);
     }
     drawBoard();
-    setProb(data.win_prob ?? 0.5);
+    const p = data.win_prob ?? 0.5;
+    setProb(data.player === "ai_1" ? 1 - p : p);
 
     if(data.game_over) {
       gameOver = true;
       document.getElementById("thinking").classList.remove("active");
       canvas.classList.add("disabled");
-      if(data.winner === "ai_1")       setStatus("win",  "AI-1 (Gold) Wins!");
-      else if(data.winner === "ai_2")  setStatus("lose", "AI-2 (Purple) Wins!");
+      if(data.winner === "ai_1")       setStatus("win",  "AI-1 (Black) Wins!");
+      else if(data.winner === "ai_2")  setStatus("lose", "AI-2 (White) Wins!");
       else                             setStatus("draw", "Draw");
     } else {
       const next = data.player === "ai_1" ? "AI-2" : "AI-1";
@@ -742,15 +781,16 @@ function setStatus(cls, msg) {
 }
 
 function setProb(p) {
-  // p = AI win probability [0,1]. Human win = 1-p
-  const humanPct = Math.round((1-p)*100);
+  // p = AI/right-side win probability [0,1].
+  const aiPct = Math.round(p*100);
+  const humanPct = 100 - aiPct;
   document.getElementById("probFill").style.width = humanPct + "%";
   if(currentMode === "ai_vs_ai") {
     document.getElementById("probValue").textContent =
-      `AI-1 ${humanPct}%  ·  AI-2 ${100-humanPct}%`;
+      `AI-1 ${humanPct}%  ·  AI-2 ${aiPct}%`;
   } else {
     document.getElementById("probValue").textContent =
-      `You ${humanPct}%  ·  AI ${100-humanPct}%`;
+      `You ${humanPct}%  ·  AI ${aiPct}%`;
   }
 }
 
@@ -766,9 +806,9 @@ function addHistory(who, r, c) {
   list.prepend(el);
 }
 
-// ── Temperature slider ────────────────────────────────────────────────────
+// ── MCTS Sims slider ──────────────────────────────────────────────────────
 document.getElementById("tempSlider").addEventListener("input", function() {
-  document.getElementById("tempVal").textContent = parseFloat(this.value).toFixed(2);
+  document.getElementById("tempVal").textContent = this.value;
 });
 
 // ── Speed slider ──────────────────────────────────────────────────────────
