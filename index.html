@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>碁 CARO AI</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:        #0a0a0b;
+    --panel:     #111114;
+    --border:    #2a2a35;
+    --accent:    #c9a84c;
+    --accent2:   #7c5cbf;
+    --human:     #e8d5a3;
+    --ai:        #7c5cbf;
+    --grid:      #2a2a35;
+    --text:      #c8c8d4;
+    --muted:     #55556a;
+    --win:       #4caf7c;
+    --lose:      #cf4c4c;
+    --glow-h:    0 0 12px rgba(201,168,76,0.6);
+    --glow-a:    0 0 12px rgba(124,92,191,0.6);
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  /* ── Noise overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    opacity: 0.4;
+  }
+
+  /* ── Header ── */
+  header {
+    position: relative; z-index: 1;
+    width: 100%; text-align: center;
+    padding: 2.5rem 1rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo {
+    font-family: 'Cinzel', serif;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 900;
+    letter-spacing: 0.2em;
+    background: linear-gradient(135deg, var(--accent) 0%, #f0e6c8 50%, var(--accent) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    text-shadow: none;
+  }
+  .subtitle {
+    font-size: 0.72rem;
+    letter-spacing: 0.35em;
+    color: var(--muted);
+    margin-top: 0.4rem;
+    text-transform: uppercase;
+  }
+
+  /* ── Layout ── */
+  .layout {
+    position: relative; z-index: 1;
+    display: flex;
+    gap: 2rem;
+    padding: 2rem 1rem;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 1100px;
+    width: 100%;
+  }
+
+  /* ── Board wrapper ── */
+  .board-wrap {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 24px;
+    box-shadow: 0 0 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.03);
+  }
+
+  canvas#board {
+    display: block;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+  canvas#board.disabled { cursor: not-allowed; opacity: 0.85; }
+
+  /* ── Side panel ── */
+  .side {
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1.2rem;
+  }
+  .card-title {
+    font-family: 'Cinzel', serif;
+    font-size: 0.7rem;
+    letter-spacing: 0.25em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.6rem;
+  }
+
+  /* ── Status banner ── */
+  .status-banner {
+    font-family: 'Cinzel', serif;
+    font-size: 1rem;
+    letter-spacing: 0.1em;
+    padding: 0.8rem 1.2rem;
+    border-radius: 2px;
+    text-align: center;
+    transition: all 0.3s;
+    border: 1px solid var(--border);
+  }
+  .status-banner.your-turn   { border-color: var(--accent); color: var(--accent); }
+  .status-banner.ai-turn     { border-color: var(--accent2); color: var(--accent2); }
+  .status-banner.win         { border-color: var(--win); color: var(--win); background: rgba(76,175,124,0.08); }
+  .status-banner.lose        { border-color: var(--lose); color: var(--lose); background: rgba(207,76,76,0.08); }
+  .status-banner.draw        { border-color: var(--muted); color: var(--muted); }
+
+  /* ── Win probability bar ── */
+  .prob-bar-wrap { margin-top: 0.5rem; }
+  .prob-labels {
+    display: flex; justify-content: space-between;
+    font-size: 0.65rem; color: var(--muted); margin-bottom: 4px;
+  }
+  .prob-bar {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+    position: relative;
+  }
+  .prob-fill {
+    height: 100%;
+    width: 50%;
+    background: linear-gradient(90deg, var(--human), var(--accent2));
+    transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
+    border-radius: 3px;
+  }
+  .prob-value {
+    text-align: center;
+    font-size: 0.75rem;
+    color: var(--text);
+    margin-top: 6px;
+  }
+
+  /* ── Sliders ── */
+  .slider-row {
+    display: flex; align-items: center; gap: 0.8rem; margin-top: 0.5rem;
+  }
+  .slider-label { font-size: 0.7rem; color: var(--muted); width: 90px; }
+  input[type=range] {
+    flex: 1; -webkit-appearance: none;
+    height: 3px; background: var(--border); border-radius: 2px; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); cursor: pointer;
+    box-shadow: 0 0 6px rgba(201,168,76,0.4);
+  }
+  .slider-val { font-size: 0.7rem; color: var(--accent); width: 32px; text-align: right; }
+
+  /* ── Buttons ── */
+  .btn {
+    display: block; width: 100%;
+    padding: 0.75rem 1rem;
+    font-family: 'Cinzel', serif;
+    font-size: 0.8rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-top: 0.5rem;
+  }
+  .btn:hover { background: rgba(201,168,76,0.1); box-shadow: var(--glow-h); }
+  .btn:active { transform: scale(0.98); }
+
+  /* ── Move history ── */
+  .history-list {
+    max-height: 180px;
+    overflow-y: auto;
+    font-size: 0.68rem;
+    color: var(--muted);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .history-list::-webkit-scrollbar { width: 3px; }
+  .history-list::-webkit-scrollbar-thumb { background: var(--border); }
+  .move-item {
+    display: flex; gap: 0.5rem;
+    padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.03);
+  }
+  .move-item .who { min-width: 50px; }
+  .move-item.human .who { color: var(--accent); }
+  .move-item.ai    .who { color: var(--accent2); }
+
+  /* ── Stats ── */
+  .stat-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 4px 0;
+    font-size: 0.7rem;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+  }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-key { color: var(--muted); }
+  .stat-val { color: var(--text); }
+
+  /* ── Thinking animation ── */
+  .thinking {
+    display: none; text-align: center;
+    font-size: 0.7rem; color: var(--accent2);
+    letter-spacing: 0.2em; margin-top: 4px;
+  }
+  .thinking.active { display: block; animation: blink 1s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* ── Last move flash ── */
+  @keyframes stonePop {
+    0%   { transform: scale(0); opacity: 0; }
+    70%  { transform: scale(1.15); }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* ── Mode buttons ── */
+  .mode-btn {
+    flex: 1;
+    padding: 0.45rem 0.4rem;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .mode-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .mode-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(201,168,76,0.1);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">CARO AI</div>
+  <div class="subtitle">Supervised Learning · ResNet · PyTorch</div>
+</header>
+
+<div class="layout">
+  <!-- Board -->
+  <div class="board-wrap">
+    <canvas id="board" width="540" height="540"></canvas>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side">
+
+    <!-- Status -->
+    <div class="card">
+      <div class="card-title">Status</div>
+      <div class="status-banner your-turn" id="statusBanner">Your Turn</div>
+      <div class="thinking" id="thinking">AI IS THINKING…</div>
+
+      <div class="prob-bar-wrap" style="margin-top:1rem">
+        <div class="prob-labels"><span id="probLabelLeft" style="color:var(--accent)">You</span><span id="probLabelRight" style="color:var(--accent2)">AI</span></div>
+        <div class="prob-bar"><div class="prob-fill" id="probFill"></div></div>
+        <div class="prob-value" id="probValue">— </div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="card">
+      <div class="card-title">Controls</div>
+
+      <!-- Mode selector -->
+      <div style="display:flex;gap:6px;margin-bottom:0.8rem">
+        <button class="mode-btn active" id="modeHvA" onclick="setMode('human_vs_ai')">Human vs AI</button>
+        <button class="mode-btn"        id="modeAvA" onclick="setMode('ai_vs_ai')">AI vs AI</button>
+      </div>
+
+      <div class="slider-row">
+        <span class="slider-label">AI Temperature</span>
+        <input type="range" id="tempSlider" min="0" max="1" step="0.05" value="0.3"/>
+        <span class="slider-val" id="tempVal">0.30</span>
+      </div>
+      <div style="font-size:0.62rem;color:var(--muted);margin-top:4px">
+        0 = strongest · 1 = creative/random
+      </div>
+
+      <!-- Speed slider (AI vs AI only) -->
+      <div class="slider-row" id="speedRow" style="display:none;margin-top:0.6rem">
+        <span class="slider-label">Step Delay (ms)</span>
+        <input type="range" id="speedSlider" min="100" max="2000" step="100" value="2000"/>
+        <span class="slider-val" id="speedVal">2000</span>
+      </div>
+
+      <button class="btn" onclick="newGame()">New Game</button>
+      <button class="btn" id="pauseBtn" style="display:none;border-color:var(--accent2);color:var(--accent2)" onclick="togglePause()">Pause</button>
+    </div>
+
+    <!-- Move history -->
+    <div class="card">
+      <div class="card-title">Move History</div>
+      <div class="history-list" id="historyList"></div>
+    </div>
+
+    <!-- Model info -->
+    <div class="card">
+      <div class="card-title">Model Info</div>
+      <div id="modelInfo">
+        <div class="stat-row"><span class="stat-key">Architecture</span><span class="stat-val">ResNet-10</span></div>
+        <div class="stat-row"><span class="stat-key">Channels</span><span class="stat-val">128</span></div>
+        <div class="stat-row"><span class="stat-key">Input</span><span class="stat-val">3×15×15</span></div>
+        <div class="stat-row"><span class="stat-key">Output</span><span class="stat-val">225 moves</span></div>
+        <div class="stat-row" id="epochRow"><span class="stat-key">Epoch</span><span class="stat-val" id="epochVal">—</span></div>
+        <div class="stat-row" id="accRow"><span class="stat-key">Val Acc</span><span class="stat-val" id="accVal">—</span></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const API     = "/api";
+const SESSION_KEY = "caroSessionId";
+const BOARD_S = 15;
+const CELL    = 36;           // px per cell
+const PAD     = 0;
+const canvas  = document.getElementById("board");
+const ctx     = canvas.getContext("2d");
+
+let board     = Array.from({length:BOARD_S}, ()=>Array(BOARD_S).fill(0));
+let myTurn    = true;
+let gameOver  = false;
+let lastAI    = null;
+let moveCount = 0;
+let sessionId = loadSessionId();
+
+// ── AI vs AI state ────────────────────────────────────────────────────────
+let currentMode  = "human_vs_ai";
+let avaTimer     = null;       // setInterval / setTimeout handle
+let avaPaused    = false;
+let avaRunning   = false;      // guard against overlapping requests
+
+function loadSessionId() {
+  try { return window.sessionStorage.getItem(SESSION_KEY); }
+  catch(e) { return null; }
+}
+
+function saveSessionId(id) {
+  sessionId = id;
+  try { window.sessionStorage.setItem(SESSION_KEY, id); }
+  catch(e) { /* sessionStorage can be disabled in some browsers */ }
+}
+
+// ── Fetch model status ────────────────────────────────────────────────────
+async function fetchStatus() {
+  try {
+    const r = await fetch(`${API}/status`);
+    const d = await r.json();
+    if (d.ckpt && d.ckpt.epoch) {
+      document.getElementById("epochVal").textContent = d.ckpt.epoch;
+      document.getElementById("accVal").textContent   = d.ckpt.val_acc || "—";
+    }
+  } catch(e) { /* server not ready yet */ }
+}
+fetchStatus();
+
+// ── Drawing ───────────────────────────────────────────────────────────────
+function drawBoard() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Background
+  ctx.fillStyle = "#111114";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Subtle grid texture
+  ctx.fillStyle = "rgba(255,255,255,0.015)";
+  for(let i=0;i<BOARD_S;i++) for(let j=0;j<BOARD_S;j++) {
+    if((i+j)%2===0) ctx.fillRect(PAD+j*CELL, PAD+i*CELL, CELL, CELL);
+  }
+
+  // Grid lines
+  ctx.strokeStyle = "#2a2a35";
+  ctx.lineWidth = 1;
+  for(let i=0;i<BOARD_S;i++) {
+    const x = PAD + i*CELL + CELL/2;
+    const y = PAD + i*CELL + CELL/2;
+    ctx.beginPath(); ctx.moveTo(x, PAD+CELL/2); ctx.lineTo(x, PAD+(BOARD_S-0.5)*CELL); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(PAD+CELL/2, y); ctx.lineTo(PAD+(BOARD_S-0.5)*CELL, y); ctx.stroke();
+  }
+
+  // Star points
+  const stars = [[3,3],[3,11],[11,3],[11,11],[7,7],[7,3],[7,11],[3,7],[11,7]];
+  ctx.fillStyle = "#3a3a50";
+  for(const [sr,sc] of stars) {
+    ctx.beginPath();
+    ctx.arc(PAD+sc*CELL+CELL/2, PAD+sr*CELL+CELL/2, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // Row/col labels
+  ctx.font = "10px 'IBM Plex Mono'";
+  ctx.fillStyle = "#3a3a55";
+  ctx.textAlign = "center";
+  for(let i=0;i<BOARD_S;i++) {
+    ctx.fillText(String.fromCharCode(65+i), PAD+i*CELL+CELL/2, PAD+CELL*BOARD_S+14);
+    ctx.fillText(i+1, PAD-10, PAD+i*CELL+CELL/2+4);
+  }
+
+  // Stones
+  for(let r=0;r<BOARD_S;r++) for(let c=0;c<BOARD_S;c++) {
+    if(board[r][c] === 0) continue;
+    const cx = PAD+c*CELL+CELL/2;
+    const cy = PAD+r*CELL+CELL/2;
+    const rad = CELL*0.42;
+    const isHuman = board[r][c] === 1;
+    const isLastAI = lastAI && lastAI[0]===r && lastAI[1]===c;
+
+    // Shadow
+    ctx.save();
+    ctx.shadowColor = isHuman ? "rgba(201,168,76,0.35)" : "rgba(124,92,191,0.45)";
+    ctx.shadowBlur  = isLastAI ? 20 : 10;
+
+    // Stone gradient
+    const grad = ctx.createRadialGradient(cx-rad*0.25, cy-rad*0.25, rad*0.1, cx, cy, rad);
+    if(isHuman) {
+      grad.addColorStop(0, "#f5e6c0"); grad.addColorStop(1, "#b8922a");
+    } else {
+      grad.addColorStop(0, "#9b7fd4"); grad.addColorStop(1, "#3d2878");
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI*2);
+    ctx.fillStyle = grad; ctx.fill();
+
+    // Rim
+    ctx.strokeStyle = isHuman ? "#c9a84c40" : "#7c5cbf40";
+    ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+
+    // Last move marker
+    if(isLastAI) {
+      ctx.strokeStyle = "rgba(255,255,255,0.6)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx-4, cy); ctx.lineTo(cx+4, cy);
+      ctx.moveTo(cx, cy-4); ctx.lineTo(cx, cy+4);
+      ctx.stroke();
+    }
+  }
+}
+
+// ── Canvas click ─────────────────────────────────────────────────────────
+canvas.addEventListener("click", async (e) => {
+  if(currentMode !== "human_vs_ai") return;
+  if(!myTurn || gameOver) return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const px = (e.clientX - rect.left) * scaleX;
+  const py = (e.clientY - rect.top) * scaleY;
+  const c = Math.floor((px - PAD) / CELL);
+  const r = Math.floor((py - PAD) / CELL);
+  if(r<0||r>=BOARD_S||c<0||c>=BOARD_S) return;
+  if(board[r][c] !== 0) return;
+  await sendMove(r, c);
+});
+
+// Hover highlight
+canvas.addEventListener("mousemove", (e) => {
+  if(currentMode !== "human_vs_ai") return;
+  if(!myTurn || gameOver) return;
+  const rect = canvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+  const c = Math.floor((px - PAD) / CELL);
+  const r = Math.floor((py - PAD) / CELL);
+  drawBoard();
+  if(r>=0&&r<BOARD_S&&c>=0&&c<BOARD_S&&board[r][c]===0) {
+    const cx = PAD+c*CELL+CELL/2, cy = PAD+r*CELL+CELL/2;
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = "#c9a84c";
+    ctx.beginPath(); ctx.arc(cx, cy, CELL*0.42, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+});
+canvas.addEventListener("mouseleave", () => drawBoard());
+
+// ── Mode selector ─────────────────────────────────────────────────────────
+async function setMode(mode) {
+  currentMode = mode;
+  document.getElementById("modeHvA").classList.toggle("active", mode === "human_vs_ai");
+  document.getElementById("modeAvA").classList.toggle("active", mode === "ai_vs_ai");
+  document.getElementById("speedRow").style.display   = mode === "ai_vs_ai" ? "flex" : "none";
+  document.getElementById("pauseBtn").style.display    = mode === "ai_vs_ai" ? "block" : "none";
+
+  // Update prob-bar labels
+  if(mode === "ai_vs_ai") {
+    document.getElementById("probLabelLeft").textContent  = "AI-1";
+    document.getElementById("probLabelRight").textContent = "AI-2";
+  } else {
+    document.getElementById("probLabelLeft").textContent  = "You";
+    document.getElementById("probLabelRight").textContent = "AI";
+  }
+
+  stopAvaLoop();
+  await newGame();
+}
+
+// ── API calls ─────────────────────────────────────────────────────────────
+async function newGame() {
+  stopAvaLoop();
+  let nextBoard = Array.from({length:BOARD_S}, ()=>Array(BOARD_S).fill(0));
+  try {
+    const res = await fetch(`${API}/new_game`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({mode: currentMode, session_id: sessionId})
+    });
+    const data = await res.json();
+    if(data.session_id) saveSessionId(data.session_id);
+    if(data.board) nextBoard = data.board;
+  } catch(e) { /* ignore if server offline */ }
+  board    = nextBoard;
+  myTurn   = true;
+  gameOver = false;
+  lastAI   = null;
+  moveCount= 0;
+  avaPaused = false;
+  document.getElementById("pauseBtn").textContent = "Pause";
+  document.getElementById("historyList").innerHTML = "";
+  document.getElementById("thinking").classList.remove("active");
+  canvas.classList.remove("disabled");
+  setProb(0.5);
+
+  if(currentMode === "human_vs_ai") {
+    setStatus("your-turn", "Your Turn");
+    document.getElementById("probLabelLeft").textContent  = "You";
+    document.getElementById("probLabelRight").textContent = "AI";
+  } else {
+    setStatus("ai-turn", "AI vs AI — Starting…");
+    document.getElementById("probLabelLeft").textContent  = "AI-1";
+    document.getElementById("probLabelRight").textContent = "AI-2";
+    canvas.classList.add("disabled");
+    startAvaLoop();
+  }
+  drawBoard();
+}
+
+async function sendMove(r, c) {
+  if(!sessionId) await newGame();
+
+  myTurn = false;
+  canvas.classList.add("disabled");
+  setStatus("ai-turn", "AI Thinking…");
+  document.getElementById("thinking").classList.add("active");
+
+  board[r][c] = 1;
+  drawBoard();
+  addHistory("You", r, c);
+
+  const temp = parseFloat(document.getElementById("tempSlider").value);
+  try {
+    const res  = await fetch(`${API}/move`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({session_id: sessionId, row:r, col:c, temperature:temp})
+    });
+    const data = await res.json();
+    if(data.session_id) saveSessionId(data.session_id);
+    if(data.error) {
+      if(res.status === 404) {
+        try { window.sessionStorage.removeItem(SESSION_KEY); } catch(e) {}
+        sessionId = null;
+        await newGame();
+      }
+      alert(data.error);
+      myTurn=true;
+      canvas.classList.remove("disabled");
+      return;
+    }
+
+    board = data.board;
+    if(data.ai_move) {
+      lastAI = [data.ai_move.row, data.ai_move.col];
+      addHistory("AI", data.ai_move.row, data.ai_move.col);
+    }
+    drawBoard();
+    setProb(data.win_prob ?? 0.5);
+
+    document.getElementById("thinking").classList.remove("active");
+
+    if(data.game_over) {
+      gameOver = true;
+      canvas.classList.add("disabled");
+      if(data.winner==="human")     setStatus("win",  "You Win!");
+      else if(data.winner==="ai")   setStatus("lose", "AI Wins");
+      else                          setStatus("draw", "Draw");
+    } else {
+      myTurn = true;
+      canvas.classList.remove("disabled");
+      setStatus("your-turn", "Your Turn");
+    }
+  } catch(err) {
+    // Server offline — allow local play only
+    document.getElementById("thinking").classList.remove("active");
+    myTurn = true;
+    canvas.classList.remove("disabled");
+    setStatus("your-turn", "Your Turn (offline)");
+    alert("Could not reach AI server.\nMake sure server.py is running:\n  python server.py");
+  }
+}
+
+// ── AI vs AI loop ─────────────────────────────────────────────────────────
+function getStepDelay() {
+  return parseInt(document.getElementById("speedSlider").value) || 500;
+}
+
+function startAvaLoop() {
+  if(currentMode !== "ai_vs_ai" || gameOver) return;
+  avaPaused = false;
+  scheduleNextStep();
+}
+
+function stopAvaLoop() {
+  if(avaTimer) { clearTimeout(avaTimer); avaTimer = null; }
+  avaRunning = false;
+}
+
+function scheduleNextStep() {
+  if(gameOver || avaPaused || currentMode !== "ai_vs_ai") return;
+  avaTimer = setTimeout(doAvaStep, getStepDelay());
+}
+
+async function doAvaStep() {
+  if(gameOver || avaPaused || avaRunning || currentMode !== "ai_vs_ai") return;
+  if(!sessionId) await newGame();
+
+  avaRunning = true;
+  document.getElementById("thinking").classList.add("active");
+
+  const temp = parseFloat(document.getElementById("tempSlider").value);
+  try {
+    const res = await fetch(`${API}/ai_step`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({session_id: sessionId, temperature: temp})
+    });
+    const data = await res.json();
+    if(data.session_id) saveSessionId(data.session_id);
+    if(data.error) {
+      if(res.status === 404) {
+        try { window.sessionStorage.removeItem(SESSION_KEY); } catch(e) {}
+        sessionId = null;
+        await newGame();
+      }
+      console.warn("ai_step error:", data.error);
+      avaRunning = false;
+      document.getElementById("thinking").classList.remove("active");
+      // Retry after delay instead of stopping
+      if(!gameOver && !avaPaused) scheduleNextStep();
+      return;
+    }
+
+    board = data.board;
+    if(data.ai_move) {
+      lastAI = [data.ai_move.row, data.ai_move.col];
+      const label = data.player === "ai_1" ? "AI-1" : "AI-2";
+      addHistory(label, data.ai_move.row, data.ai_move.col);
+    }
+    drawBoard();
+    setProb(data.win_prob ?? 0.5);
+
+    if(data.game_over) {
+      gameOver = true;
+      document.getElementById("thinking").classList.remove("active");
+      canvas.classList.add("disabled");
+      if(data.winner === "ai_1")       setStatus("win",  "AI-1 (Gold) Wins!");
+      else if(data.winner === "ai_2")  setStatus("lose", "AI-2 (Purple) Wins!");
+      else                             setStatus("draw", "Draw");
+    } else {
+      const next = data.player === "ai_1" ? "AI-2" : "AI-1";
+      setStatus("ai-turn", `${next}'s Turn`);
+    }
+  } catch(err) {
+    console.error("ai_step fetch error:", err);
+  }
+
+  avaRunning = false;
+  document.getElementById("thinking").classList.remove("active");
+  if(!gameOver && !avaPaused) scheduleNextStep();
+}
+
+function togglePause() {
+  avaPaused = !avaPaused;
+  document.getElementById("pauseBtn").textContent = avaPaused ? "Resume" : "Pause";
+  if(!avaPaused && !gameOver) {
+    setStatus("ai-turn", "AI vs AI");
+    scheduleNextStep();
+  } else if(avaPaused) {
+    stopAvaLoop();
+    setStatus("ai-turn", "Paused");
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function setStatus(cls, msg) {
+  const el = document.getElementById("statusBanner");
+  el.className = `status-banner ${cls}`;
+  el.textContent = msg;
+}
+
+function setProb(p) {
+  // p = AI win probability [0,1]. Human win = 1-p
+  const humanPct = Math.round((1-p)*100);
+  document.getElementById("probFill").style.width = humanPct + "%";
+  if(currentMode === "ai_vs_ai") {
+    document.getElementById("probValue").textContent =
+      `AI-1 ${humanPct}%  ·  AI-2 ${100-humanPct}%`;
+  } else {
+    document.getElementById("probValue").textContent =
+      `You ${humanPct}%  ·  AI ${100-humanPct}%`;
+  }
+}
+
+function addHistory(who, r, c) {
+  moveCount++;
+  const col = String.fromCharCode(65+c);
+  const row = r+1;
+  const el = document.createElement("div");
+  const isAi2 = (who === "AI" || who === "AI-2");
+  el.className = `move-item ${isAi2 ? "ai" : "human"}`;
+  el.innerHTML = `<span class="who">${who}</span><span>${col}${row}</span><span style="margin-left:auto;color:var(--muted)">#${moveCount}</span>`;
+  const list = document.getElementById("historyList");
+  list.prepend(el);
+}
+
+// ── Temperature slider ────────────────────────────────────────────────────
+document.getElementById("tempSlider").addEventListener("input", function() {
+  document.getElementById("tempVal").textContent = parseFloat(this.value).toFixed(2);
+});
+
+// ── Speed slider ──────────────────────────────────────────────────────────
+document.getElementById("speedSlider").addEventListener("input", function() {
+  document.getElementById("speedVal").textContent = this.value;
+});
+
+// ── Init ─────────────────────────────────────────────────────────────────
+newGame();
+</script>
+</body>
+</html>
